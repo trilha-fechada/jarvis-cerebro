@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS — Cérebro Local</title>
+<style>
+:root{color-scheme:dark;--bg:#020914;--panel:#07182b;--line:#0e4d73;--cyan:#35d6ff;--blue:#1e7bff;--text:#e8f7ff;--muted:#8fb8cc;--ok:#38f2a2;--warn:#ffd166;--err:#ff6b7a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:radial-gradient(circle at 50% 0,#0a2b4d 0,#020914 55%);color:var(--text);min-height:100vh}
+header{padding:18px;text-align:center}h1{margin:0;letter-spacing:.35em;font-weight:300}h1 b{color:var(--cyan)}
+.sub{color:var(--muted);margin-top:6px}
+.core{width:190px;height:190px;margin:14px auto;border-radius:50%;border:2px solid var(--cyan);display:grid;place-items:center;position:relative;box-shadow:0 0 45px #0e7bb355,inset 0 0 45px #0e7bb344;transition:transform .15s}
+.core:before,.core:after{content:"";position:absolute;border-radius:50%;border:1px dashed #35d6ff88;inset:14px;animation:spin 14s linear infinite}.core:after{inset:34px;animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+#state{font-size:20px;text-align:center;z-index:1;padding:0 18px}
+main{max-width:980px;margin:0 auto;padding:0 14px 28px;display:grid;gap:14px}
+.card{background:linear-gradient(180deg,#081c33,#051222);border:1px solid var(--line);border-radius:16px;padding:16px}
+button{background:#0a3a5c;color:var(--text);border:1px solid var(--cyan);border-radius:999px;padding:12px 18px;font-size:16px;cursor:pointer}button:hover{background:#0d4d79}button:disabled{opacity:.45;cursor:not-allowed}
+.big{width:100%;font-size:20px;padding:17px;background:linear-gradient(90deg,#075985,#0369a1);font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+#transcript{font-size:28px;line-height:1.35;min-height:76px;color:#fff;word-break:break-word}
+#answer{font-size:20px;line-height:1.45;color:#c9f2ff;min-height:58px}
+label{color:var(--muted)}select,input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#03101f;color:var(--text);font-size:16px}
+.meter{height:16px;background:#03101f;border:1px solid var(--line);border-radius:99px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--ok));transition:width .08s}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.step{border:1px solid var(--line);border-radius:12px;padding:12px}.step b{display:block;margin-bottom:5px}.ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}.muted{color:var(--muted)}
+video,canvas.capture{width:100%;max-height:360px;background:#000;border-radius:12px;display:none}
+ul{margin:8px 0;padding-left:20px}li{margin:6px 0}.small{font-size:13px;color:var(--muted)}
+#log{max-height:180px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre-wrap}
+@media(max-width:640px){#transcript{font-size:23px}h1{letter-spacing:.18em}.core{width:160px;height:160px}}
+</style>
+</head>
+<body>
+<header>
+<h1>J<b>A</b>RVIS</h1>
+<div class="sub">Cérebro local • vê, escuta e fala • funciona sem depender do link público</div>
+<div class="core" id="core"><div id="state">Dormindo.<br><span class="small">Aperte o botão para acordar.</span></div></div>
+</header>
+<main>
+<section class="card">
+<button class="big" id="activate">🎙️ Liberar microfone e ouvir sempre</button>
+<div class="row" style="margin-top:10px">
+<button id="stopListen" disabled>Desligar escuta</button>
+<button id="stopSpeak">Parar de falar</button>
+<button id="testBtn">Testar escuta</button>
+</div>
+<p class="small">O navegador exige um toque e a permissão do microfone. Depois disso ele ouve continuamente e só responde quando ouvir “Jarvis…”, a menos que você ligue “responder a tudo”. Funciona melhor no Chrome ou Edge, via HTTPS ou localhost.</p>
+<label><input type="checkbox" id="answerAll"> Responder a tudo, sem precisar falar “Jarvis”</label>
+</section>
+
+<section class="card">
+<label>Transcrição ao vivo</label>
+<div id="transcript">—</div>
+<label>Nível real do microfone</label>
+<div class="meter"><i id="level"></i></div>
+</section>
+
+<section class="card">
+<label>Resposta do Jarvis</label>
+<div id="answer">Às suas ordens, senhor.</div>
+<div class="row">
+<input type="text" id="typed" placeholder="Ou digite: Jarvis, que horas são?">
+<button id="sendTyped">Enviar</button>
+</div>
+</section>
+
+<section class="card">
+<h2>Diagnóstico por etapa</h2>
+<div class="grid">
+<div class="step"><b>1. Microfone</b><span id="dMic" class="warn">aguardando ativação</span></div>
+<div class="step"><b>2. Transcrição</b><span id="dStt" class="warn">aguardando ativação</span></div>
+<div class="step"><b>3. Cérebro local</b><span id="dBrain" class="ok">online</span></div>
+<div class="step"><b>4. Fala</b><span id="dTts" class="warn">verificando</span></div>
+</div>
+<p id="diagMsg" class="muted">Nenhum erro até agora.</p>
+</section>
+
+<section class="card">
+<h2>Visão</h2>
+<div class="row"><button id="cameraBtn">Ligar câmera</button><button id="captureBtn" disabled>Capturar foto</button><button id="cameraOff" disabled>Desligar câmera</button></div>
+<video id="video" autoplay playsinline muted></video>
+<canvas id="capture" class="capture"></canvas>
+<p class="small">A câmera só liga com o seu toque. A foto capturada fica nesta página; para o cérebro grande analisar, envie a imagem no Muse.</p>
+</section>
+
+<section class="card">
+<h2>Memória local</h2>
+<ul id="notes"></ul>
+<div class="row"><button id="clearNotes">Apagar anotações</button><button id="exportNotes">Copiar anotações</button></div>
+</section>
+
+<section class="card">
+<h2>Comandos que funcionam agora</h2>
+<p>“Jarvis, que horas são?” • “que dia é hoje?” • “anota comprar café” • “lê minhas anotações” • “abre o YouTube” • “abre o Google” • “abre o WhatsApp” • “pesquisa receita de bolo” • “conta uma piada” • “repete” • “para” • “ajuda”</p>
+</section>
+
+<section class="card"><h2>Registro</h2><div id="log"></div></section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let listening=false, recognition=null, restartTimer=null, restartDelay=300, lastFinal="", lastAnswer="", silenceTimer=null, commandWindowUntil=0;
+let audioCtx=null, analyser=null, micStream=null, levelRaf=null, cameraStream=null;
+const notesKey="jarvis-notes-v1";
+function log(msg){const el=$("log");el.textContent+=`[${new Date().toLocaleTimeString("pt-BR")}] ${msg}\n`;el.scrollTop=el.scrollHeight;}
+function setState(html){$("state").innerHTML=html;}
+function setDiag(id,text,cls){const e=$(id);e.textContent=text;e.className=cls||"";}
+function diag(msg){$("diagMsg").textContent=msg;log(msg);}
+function normalize(s){return (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();}
+function loadNotes(){try{return JSON.parse(localStorage.getItem(notesKey)||"[]")}catch{return[]}}
+function saveNotes(n){localStorage.setItem(notesKey,JSON.stringify(n));renderNotes();}
+function renderNotes(){const n=loadNotes();$("notes").innerHTML=n.length?n.map(x=>`<li>${x.replace(/[<>&]/g,"")}</li>`).join(""):"<li class='muted'>Nenhuma anotação ainda.</li>";}
+function speak(text){
+  lastAnswer=text;$("answer").textContent=text;setState("Falando…");
+  if(!("speechSynthesis" in window)){setDiag("dTts","sem síntese de voz neste navegador","err");diag("Este navegador não tem voz de saída. A resposta ficou escrita na tela.");return;}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);u.lang="pt-BR";u.rate=1.02;
+  const voices=speechSynthesis.getVoices();const v=voices.find(v=>/pt[-_]BR/i.test(v.lang))||voices.find(v=>/^pt/i.test(v.lang));if(v)u.voice=v;
+  u.onstart=()=>setDiag("dTts","falando em pt-BR","ok");
+  u.onend=()=>{setDiag("dTts","pronta","ok");if(listening)setState("Ouvindo sempre.<br><span class='small'>Diga “Jarvis…”</span>");};
+  u.onerror=e=>{setDiag("dTts","erro ao falar: "+e.error,"err");diag("A fala falhou ("+e.error+"), mas a resposta está escrita na tela.");};
+  speechSynthesis.speak(u);
+}
+function brain(raw){
+  const original=(raw||"").trim();let t=normalize(original);
+  t=t.replace(/^(jarvis|jarves|ja vis|jarvi)\b\s*/,"").trim();
+  setDiag("dBrain","processando: "+(t||original),"ok");
+  const now=new Date();
+  if(!t){speak("Pois não, senhor. Estou ouvindo.");return;}
+  if(/\b(para|parar|silencio|cala a boca)\b/.test(t)){if("speechSynthesis" in window)speechSynthesis.cancel();$("answer").textContent="Parado, senhor.";setState(listening?"Ouvindo sempre.":"Dormindo.");return;}
+  if(/que horas|horas sao|hora certa/.test(t)){speak("Agora são "+now.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+", senhor.");return;}
+  if(/que dia|data de hoje|dia e hoje/.test(t)){speak("Hoje é "+now.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+".");return;}
+  let m=t.match(/^(anota|anotar|lembra|lembrar|guarda|guardar)( que)? (.+)$/);
+  if(m){const orig=original.replace(/^(jarvis|jarves|já vis|jarvi)[, ]*/i,"");const om=orig.match(/^(anota|anotar|lembra|lembrar|guarda|guardar)( que)? (.+)$/i);const note=(om?om[3]:m[3]).trim();const n=loadNotes();n.push(note);saveNotes(n);speak("Anotado, senhor: "+note+".");return;}
+  if(/le minhas anotacoes|ler anotacoes|minhas anotacoes|o que voce anotou/.test(t)){const n=loadNotes();speak(n.length?"Suas anotações: "+n.join("; ")+".":"Você ainda não tem anotações, senhor.");return;}
+  if(/apaga.*anotacoes|limpa.*anotacoes/.test(t)){saveNotes([]);speak("Anotações apagadas, senhor.");return;}
+  if(/abre.*youtube|abrir.*youtube/.test(t)){window.open("https://www.youtube.com","_blank");speak("Abrindo o YouTube, senhor.");return;}
+  if(/abre.*whatsapp|abrir.*whatsapp/.test(t)){window.open("https://web.whatsapp.com","_blank");speak("Abrindo o WhatsApp Web, senhor.");return;}
+  if(/abre.*google|abrir.*google/.test(t)){window.open("https://www.google.com","_blank");speak("Abrindo o Google, senhor.");return;}
+  m=t.match(/^(pesquisa|pesquisar|procura|procurar|busca|buscar)( por)? (.+)$/);
+  if(m){window.open("https://www.google.com/search?q="+encodeURIComponent(m[3]),"_blank");speak("Pesquisando "+m[3]+" no Google, senhor.");return;}
+  if(/piada/.test(t)){const jokes=["Por que o computador foi ao médico? Porque estava com vírus.","O que o zero disse para o oito? Belo cinto.","Por que a bicicleta caiu? Porque estava sem apoio, igual a muita reunião."];speak(jokes[Math.floor(Math.random()*jokes.length)]);return;}
+  if(/repete|repita/.test(t)){speak(lastAnswer||"Ainda não falei nada para repetir, senhor.");return;}
+  if(/ajuda|o que voce sabe|o que voce faz|comandos/.test(t)){speak("Posso dizer as horas e a data, anotar e ler anotações, abrir YouTube, Google e WhatsApp, pesquisar, contar piada e repetir. Para perguntas grandes, o cérebro completo fica no Muse.");return;}
+  if(/seu nome|quem e voce/.test(t)){speak("Eu sou o Jarvis, seu cérebro local. Vejo, escuto e falo nesta página.");return;}
+  if(/obrigado|valeu/.test(t)){speak("Às suas ordens, senhor.");return;}
+  speak("Entendi: “"+original+"”. Neste modo local eu ainda não respondo perguntas grandes; copie essa pergunta para o Muse que o cérebro completo responde. Posso anotar, pesquisar no Google ou abrir sites agora.");
+}
+function extractCommand(text){
+  const t=normalize(text);
+  if($("answerAll").checked)return text;
+  const m=t.match(/\b(jarvis|jarves|ja vis|jarvi)\b\s*(.*)$/);
+  if(m){if(m[2])return text.replace(/^.*?\b(jarvis|jarves|já vis|jarvi)\b[, ]*/i,"");commandWindowUntil=Date.now()+8000;speak("Pois não, senhor.");return null;}
+  if(Date.now()<commandWindowUntil){commandWindowUntil=0;return text;}
+  return null;
+}
+async function openMicLevel(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error("getUserMedia indisponível");
+  micStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  setDiag("dMic","aberto e captando","ok");
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    const src=audioCtx.createMediaStreamSource(micStream);analyser=audioCtx.createAnalyser();analyser.fftSize=256;src.connect(analyser);
+    const data=new Uint8Array(analyser.frequencyBinCount);
+    const tick=()=>{if(!listening)return;analyser.getByteFrequencyData(data);const avg=data.reduce((a,b)=>a+b,0)/data.length;const pct=Math.min(100,Math.round(avg*2.2));$("level").style.width=pct+"%";$("core").style.transform=`scale(${1+pct/500})`;levelRaf=requestAnimationFrame(tick);};
+    tick();
+  }catch(e){log("Nível de áudio indisponível: "+e.message);}
+}
+function scheduleRestart(reason){
+  if(!listening)return;
+  clearTimeout(restartTimer);
+  restartTimer=setTimeout(()=>{if(listening)startRecognition();},restartDelay);
+  log("Reiniciando escuta ("+reason+") em "+restartDelay+" ms");
+  restartDelay=Math.min(5000,restartDelay*2);
+}
+function startRecognition(){
+  if(!listening)return;
+  if(!SR){setDiag("dStt","sem reconhecimento de voz neste navegador","err");setState("Não consigo escutar aqui.<br><span class='small'>Abra no Chrome ou Edge.</span>");diag("Este navegador não oferece reconhecimento de voz. Abra esta página no Chrome ou Edge, via HTTPS ou localhost. Você ainda pode digitar comandos.");return;}
+  try{if(recognition)recognition.abort();}catch{}
+  recognition=new SR();recognition.lang="pt-BR";recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
+  recognition.onstart=()=>{restartDelay=300;setDiag("dStt","ouvindo em pt-BR","ok");setState("Ouvindo sempre.<br><span class='small'>Diga “Jarvis…”</span>");log("Reconhecimento iniciado.");
+    clearTimeout(silenceTimer);silenceTimer=setTimeout(()=>{if(listening){diag("Microfone aberto, mas nenhuma fala foi transcrita ainda. Fale perto do microfone e diga “Jarvis, que horas são?”. Se continuar, vou reiniciar o reconhecimento.");try{recognition.stop();}catch{}}},12000);};
+  recognition.onresult=event=>{
+    let interim="",final="";
+    for(let i=event.resultIndex;i<event.results.length;i++){const r=event.results[i];if(r.isFinal)final+=r[0].transcript;else interim+=r[0].transcript;}
+    const shown=(final||interim).trim();if(shown)$("transcript").textContent=shown;
+    setDiag("dStt","transcrevendo ao vivo","ok");
+    if(final.trim()&&final.trim()!==lastFinal){lastFinal=final.trim();log("Ouvi: "+lastFinal);const cmd=extractCommand(lastFinal);if(cmd)brain(cmd);else log("Sem wake word: ignorado (ligue “responder a tudo” se quiser).");}
+  };
+  recognition.onerror=event=>{
+    const code=event.error||"desconhecido";setDiag("dStt","erro: "+code,"err");
+    if(code==="not-allowed"||code==="service-not-allowed"){listening=false;$("activate").disabled=false;$("stopListen").disabled=true;setState("Microfone bloqueado.");diag("Permissão negada. Clique no cadeado da barra de endereço → Permissões do site → Microfone → Permitir, recarregue a página e aperte o botão de novo.");return;}
+    if(code==="audio-capture"){diag("Nenhum microfone foi encontrado ou ele está ocupado por outro programa. Feche o outro programa e tente de novo.");}
+    else if(code==="network"){diag("O serviço de voz do navegador falhou na rede. Vou tentar reiniciar; confira a internet.");}
+    else if(code==="no-speech"){diag("Silêncio detectado. Continuo ouvindo e vou reiniciar o reconhecimento.");}
+    else diag("Erro de reconhecimento: "+code+". Vou tentar recuperar sozinho.");
+  };
+  recognition.onend=()=>{log("Reconhecimento encerrou.");if(listening)scheduleRestart("sessão encerrada");};
+  try{recognition.start();}catch(e){diag("Não consegui iniciar o reconhecimento: "+e.message);scheduleRestart("falha ao iniciar");}
+}
+async function activate(){
+  listening=true;$("activate").disabled=true;$("stopListen").disabled=false;setState("Acordando…");diag("Pedindo permissão do microfone…");
+  try{await openMicLevel();}
+  catch(e){listening=false;$("activate").disabled=false;$("stopListen").disabled=true;setDiag("dMic","bloqueado ou indisponível","err");setState("Microfone bloqueado.");
+    diag("Não consegui abrir o microfone ("+(e.name||e.message)+"). Clique no cadeado da barra de endereço → Permissões do site → Microfone → Permitir, recarregue e tente de novo. No celular, libere o microfone nas permissões do navegador.");return;}
+  startRecognition();
+}
+function stopListening(){
+  listening=false;clearTimeout(restartTimer);clearTimeout(silenceTimer);
+  try{if(recognition)recognition.abort();}catch{}
+  if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;}
+  if(levelRaf)cancelAnimationFrame(levelRaf);$("level").style.width="0";$("core").style.transform="scale(1)";
+  $("activate").disabled=false;$("stopListen").disabled=true;setDiag("dMic","desligado","warn");setDiag("dStt","desligado","warn");setState("Dormindo.");diag("Escuta desligada por você.");
+}
+$("activate").addEventListener("click",activate);
+$("stopListen").addEventListener("click",stopListening);
+$("stopSpeak").addEventListener("click",()=>{if("speechSynthesis" in window)speechSynthesis.cancel();$("answer").textContent="Fala interrompida, senhor.";log("Fala interrompida.");});
+$("testBtn").addEventListener("click",async()=>{
+  const parts=[];
+  parts.push("Contexto seguro: "+(window.isSecureContext?"sim":"não — use HTTPS ou localhost"));
+  parts.push("Reconhecimento de voz: "+(SR?"disponível":"indisponível neste navegador"));
+  parts.push("Fala: "+(("speechSynthesis" in window)?"disponível":"indisponível"));
+  parts.push("Câmera/microfone: "+((navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)?"disponível":"indisponível"));
+  diag(parts.join(" • "));
+  if(!listening)await activate();else speak("Teste de escuta: estou ouvindo, senhor. Diga Jarvis, que horas são?");
+});
+$("sendTyped").addEventListener("click",()=>{const v=$("typed").value.trim();if(!v){diag("Digite um comando primeiro.");return;}$("transcript").textContent=v;brain(v);});
+$("typed").addEventListener("keydown",e=>{if(e.key==="Enter")$("sendTyped").click();});
+$("clearNotes").addEventListener("click",()=>{saveNotes([]);speak("Anotações apagadas, senhor.");});
+$("exportNotes").addEventListener("click",async()=>{const txt=loadNotes().join("\n")||"Sem anotações.";try{await navigator.clipboard.writeText(txt);diag("Anotações copiadas.");}catch{diag("Não consegui copiar automaticamente. Anotações: "+txt);}});
+$("cameraBtn").addEventListener("click",async()=>{
+  try{cameraStream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});const v=$("video");v.srcObject=cameraStream;v.style.display="block";$("captureBtn").disabled=false;$("cameraOff").disabled=false;setState("Vendo…");diag("Câmera ligada com a sua permissão.");}
+  catch(e){diag("Não consegui ligar a câmera ("+(e.name||e.message)+"). Libere a câmera no cadeado da barra de endereço e tente de novo.");}
+});
+$("captureBtn").addEventListener("click",()=>{
+  const v=$("video"),c=$("capture");if(!v.videoWidth){diag("A câmera ainda não mostrou imagem. Espere um segundo e capture de novo.");return;}
+  c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);c.style.display="block";speak("Foto capturada, senhor. Para eu analisar de verdade, envie essa imagem no Muse.");});
+$("cameraOff").addEventListener("click",()=>{if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;$("video").style.display="none";$("captureBtn").disabled=true;$("cameraOff").disabled=true;diag("Câmera desligada.");});
+if("speechSynthesis" in window){setDiag("dTts","pronta","ok");speechSynthesis.getVoices();}else setDiag("dTts","indisponível neste navegador","err");
+if(!SR)setDiag("dStt","sem reconhecimento neste navegador — use Chrome/Edge","err");
+renderNotes();log("Jarvis local carregado.");
+window.__jarvis={brain,activate,stopListening,get listening(){return listening}};
+</script>
+</body>
+</html>
